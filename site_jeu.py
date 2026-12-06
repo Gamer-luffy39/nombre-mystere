@@ -8,12 +8,12 @@ st.set_page_config(page_title="Le Nombre Mystère", page_icon="🎯", layout="wi
 def obtenir_donnees_partagees():
     return {
         "classements": {20: [], 100: [], 1000: []},
-        "pseudos_pris": set()
+        "comptes": {}  # Dictionnaire {"pseudo_en_minuscule": "code_pin"}
     }
 
 donnees = obtenir_donnees_partagees()
 classements = donnees["classements"]
-pseudos_pris = donnees["pseudos_pris"]
+comptes = donnees["comptes"]
 
 # 2. Mémoire PERSONNELLE de chaque joueur
 if "secret" not in st.session_state:
@@ -23,7 +23,7 @@ if "secret" not in st.session_state:
     st.session_state.historique = []
     st.session_state.pseudo_valide = None
     st.session_state.partie_gagnee = False
-    st.session_state.message = "Entre ton pseudo, choisis un nombre et clique sur Valider !"
+    st.session_state.message = "Connecte-toi en haut, choisis un nombre et clique sur Valider !"
 
 def changer_niveau(nouveau_max):
     st.session_state.maximum = nouveau_max
@@ -34,14 +34,45 @@ def changer_niveau(nouveau_max):
     if st.session_state.pseudo_valide is not None:
         st.session_state.message = ""
     else:
-        st.session_state.message = "Entre ton pseudo, choisis un nombre et clique sur Valider !"
+        st.session_state.message = "Connecte-toi en haut, choisis un nombre et clique sur Valider !"
 
 # --- ZONE PRINCIPALE (AU CENTRE) : LE JEU ---
 st.title("🎯 Le Nombre Mystère")
 
-# 3. Gestion du pseudonyme + Bouton "Changer de joueur"
+# 3. Gestion du compte (Pseudo + Code PIN à 4 chiffres)
 if st.session_state.pseudo_valide is None:
-    pseudo_saisi = st.text_input("👤 Choisis un pseudonyme unique :", placeholder="Écris ton pseudo ici...")
+    col_pseudo, col_pin, col_conn = st.columns([2, 1, 1])
+    with col_pseudo:
+        pseudo_saisi = st.text_input("👤 Pseudonyme :", placeholder="Ton pseudo...")
+    with col_pin:
+        pin_saisi = st.text_input("🔑 Code PIN (4 chiffres) :", type="password", max_chars=4, placeholder="Ex: 1234")
+    with col_conn:
+        st.write("")  # Petit espace pour aligner le bouton avec les cases
+        st.write("")
+        bouton_connexion = st.button("Se connecter / Créer", use_container_width=True)
+        
+    if bouton_connexion:
+        nom = pseudo_saisi.strip()
+        cle = nom.lower()
+        
+        if nom == "":
+            st.warning("⚠️ Entre un pseudonyme !")
+        elif not pin_saisi.isdigit() or len(pin_saisi) != 4:
+            st.warning("⚠️ Le code PIN doit contenir exactement 4 chiffres !")
+        elif cle in comptes:
+            # Le pseudo existe déjà : on vérifie le code PIN
+            if comptes[cle] == pin_saisi:
+                st.session_state.pseudo_valide = nom
+                st.session_state.message = ""
+                st.rerun()
+            else:
+                st.error(f"❌ Ce pseudo existe déjà et le code PIN est incorrect !")
+        else:
+            # Nouveau pseudo : on crée le compte
+            comptes[cle] = pin_saisi
+            st.session_state.pseudo_valide = nom
+            st.session_state.message = ""
+            st.rerun()
 else:
     col_info, col_btn = st.columns([3, 1])
     with col_info:
@@ -51,7 +82,6 @@ else:
             st.session_state.pseudo_valide = None
             changer_niveau(st.session_state.maximum)
             st.rerun()
-    pseudo_saisi = st.session_state.pseudo_valide
 
 score_public = st.checkbox("🌍 Rendre mon score public (visible dans le classement)", value=True)
 
@@ -77,25 +107,14 @@ with st.form("formulaire_jeu", clear_on_submit=True):
     )
     valider = st.form_submit_button("Valider")
 
-# 6. Vérification du pseudo, des doublons et du résultat
+# 6. Vérification du jeu
 if valider:
-    nom_joueur = pseudo_saisi.strip()
-    
     if st.session_state.pseudo_valide is None:
-        if nom_joueur == "":
-            st.warning("⚠️ Entre d'abord un pseudonyme tout en haut pour jouer !")
-            st.stop()
-        elif nom_joueur.lower() in pseudos_pris:
-            st.error(f"❌ Le pseudo **{nom_joueur}** est déjà pris par un autre joueur ! Choisis-en un autre.")
-            st.stop()
-        else:
-            pseudos_pris.add(nom_joueur.lower())
-            st.session_state.pseudo_valide = nom_joueur
-            st.session_state.message = ""
-
-    if str(essai) in st.session_state.historique:
+        st.warning("⚠️ Connecte-toi d'abord tout en haut avec un pseudo et un code PIN !")
+    elif str(essai) in st.session_state.historique:
         st.warning(f"⚠️ Tu as déjà essayé le nombre **{essai}** ! Cet essai n'est pas compté.")
     else:
+        nom_joueur = st.session_state.pseudo_valide
         st.session_state.compteur += 1
         st.session_state.historique.append(str(essai))
         

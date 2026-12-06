@@ -8,7 +8,7 @@ st.set_page_config(page_title="Le Nombre Mystère", page_icon="🎯", layout="wi
 def obtenir_donnees_partagees():
     return {
         "classements": {20: [], 100: [], 1000: []},
-        "pseudos_pris": set()  # Un "ensemble" (set) pour mémoriser tous les pseudos déjà utilisés
+        "pseudos_pris": set()
     }
 
 donnees = obtenir_donnees_partagees()
@@ -21,7 +21,8 @@ if "secret" not in st.session_state:
     st.session_state.secret = random.randint(1, 20)
     st.session_state.compteur = 0
     st.session_state.historique = []
-    st.session_state.pseudo_valide = None  # Devient le pseudo du joueur une fois verrouillé
+    st.session_state.pseudo_valide = None
+    # Consigne affichée uniquement au tout début
     st.session_state.message = "Entre ton pseudo, choisis un nombre et clique sur Valider !"
 
 def changer_niveau(nouveau_max):
@@ -29,19 +30,22 @@ def changer_niveau(nouveau_max):
     st.session_state.secret = random.randint(1, nouveau_max)
     st.session_state.compteur = 0
     st.session_state.historique = []
-    st.session_state.message = f"Nouvelle partie : devine entre 1 et {nouveau_max} !"
+    # Si le joueur a déjà validé son pseudo, on efface la consigne de départ
+    if st.session_state.pseudo_valide is not None:
+        st.session_state.message = ""
+    else:
+        st.session_state.message = "Entre ton pseudo, choisis un nombre et clique sur Valider !"
 
 # --- ZONE PRINCIPALE (AU CENTRE) : LE JEU ---
 st.title("🎯 Le Nombre Mystère")
 
-# 3. Gestion du pseudonyme (libre au début, puis verrouillé une fois choisi)
+# 3. Gestion du pseudonyme
 if st.session_state.pseudo_valide is None:
     pseudo_saisi = st.text_input("👤 Choisis un pseudonyme unique :", placeholder="Écris ton pseudo ici...")
 else:
     st.success(f"👤 Connecté en tant que **{st.session_state.pseudo_valide}**")
     pseudo_saisi = st.session_state.pseudo_valide
 
-# Case à cocher pour choisir Public ou Privé
 score_public = st.checkbox("🌍 Rendre mon score public (visible dans le classement)", value=True)
 
 # 4. Les 3 boutons de difficulté
@@ -70,20 +74,18 @@ with st.form("formulaire_jeu", clear_on_submit=True):
 if valider:
     nom_joueur = pseudo_saisi.strip()
     
-    # Vérification si le joueur n'a pas encore verrouillé son pseudo
     if st.session_state.pseudo_valide is None:
         if nom_joueur == "":
             st.warning("⚠️ Entre d'abord un pseudonyme tout en haut pour jouer !")
-            st.stop()  # On arrête ici sans compter d'essai
+            st.stop()
         elif nom_joueur.lower() in pseudos_pris:
             st.error(f"❌ Le pseudo **{nom_joueur}** est déjà pris par un autre joueur ! Choisis-en un autre.")
             st.stop()
         else:
-            # Le pseudo est libre ! On le réserve pour ce joueur
             pseudos_pris.add(nom_joueur.lower())
             st.session_state.pseudo_valide = nom_joueur
+            st.session_state.message = ""  # Efface la consigne dès la première validation
 
-    # Déroulement normal du jeu
     st.session_state.compteur += 1
     st.session_state.historique.append(str(essai))
     
@@ -97,10 +99,8 @@ if valider:
         m = st.session_state.maximum
         
         if not score_public:
-            # Mode PRIVÉ : on félicite le joueur sans l'inscrire au tableau
             st.session_state.message = f"🔒 BRAVO **{nom_joueur}** ! Trouvé ({essai}) en **{c} essais** (Score privé)."
         else:
-            # Mode PUBLIC : on met à jour le classement partagé
             joueur_trouve = None
             for ligne in classements[m]:
                 if ligne["Joueur"].lower() == nom_joueur.lower():
@@ -118,7 +118,9 @@ if valider:
             
             classements[m].sort(key=lambda x: x["Essais"])
 
-st.subheader(st.session_state.message)
+# On n'affiche la zone de message que si elle n'est pas vide
+if st.session_state.message != "":
+    st.subheader(st.session_state.message)
 
 if st.session_state.historique:
     st.caption("Essais précédents : " + ", ".join(st.session_state.historique))

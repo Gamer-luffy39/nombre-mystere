@@ -22,6 +22,7 @@ if "secret" not in st.session_state:
     st.session_state.compteur = 0
     st.session_state.historique = []
     st.session_state.pseudo_valide = None
+    st.session_state.partie_gagnee = False
     st.session_state.message = "Entre ton pseudo, choisis un nombre et clique sur Valider !"
 
 def changer_niveau(nouveau_max):
@@ -29,6 +30,7 @@ def changer_niveau(nouveau_max):
     st.session_state.secret = random.randint(1, nouveau_max)
     st.session_state.compteur = 0
     st.session_state.historique = []
+    st.session_state.partie_gagnee = False
     if st.session_state.pseudo_valide is not None:
         st.session_state.message = ""
     else:
@@ -75,7 +77,7 @@ with st.form("formulaire_jeu", clear_on_submit=True):
     )
     valider = st.form_submit_button("Valider")
 
-# 6. Vérification du pseudo et du résultat
+# 6. Vérification du pseudo, des doublons et du résultat
 if valider:
     nom_joueur = pseudo_saisi.strip()
     
@@ -91,43 +93,52 @@ if valider:
             st.session_state.pseudo_valide = nom_joueur
             st.session_state.message = ""
 
-    st.session_state.compteur += 1
-    st.session_state.historique.append(str(essai))
-    
-    if essai < st.session_state.secret:
-        st.session_state.message = f"⬆️ C'est **PLUS** que {essai} ! (Essais : {st.session_state.compteur})"
-    elif essai > st.session_state.secret:
-        st.session_state.message = f"⬇️ C'est **MOINS** que {essai} ! (Essais : {st.session_state.compteur})"
+    if str(essai) in st.session_state.historique:
+        st.warning(f"⚠️ Tu as déjà essayé le nombre **{essai}** ! Cet essai n'est pas compté.")
     else:
-        st.balloons()
-        c = st.session_state.compteur
-        m = st.session_state.maximum
+        st.session_state.compteur += 1
+        st.session_state.historique.append(str(essai))
         
-        if not score_public:
-            st.session_state.message = f"🔒 BRAVO **{nom_joueur}** ! Trouvé ({essai}) en **{c} essais** (Score privé)."
+        if essai < st.session_state.secret:
+            st.session_state.message = f"⬆️ C'est **PLUS** que {essai} ! (Essais : {st.session_state.compteur})"
+        elif essai > st.session_state.secret:
+            st.session_state.message = f"⬇️ C'est **MOINS** que {essai} ! (Essais : {st.session_state.compteur})"
         else:
-            joueur_trouve = None
-            for ligne in classements[m]:
-                if ligne["Joueur"].lower() == nom_joueur.lower():
-                    joueur_trouve = ligne
-                    break
+            st.balloons()
+            st.session_state.partie_gagnee = True
+            c = st.session_state.compteur
+            m = st.session_state.maximum
             
-            if joueur_trouve is None:
-                classements[m].append({"Joueur": nom_joueur, "Essais": c})
-                st.session_state.message = f"🎉 BRAVO **{nom_joueur}** ! Trouvé ({essai}) en **{c} essais** !"
-            elif c < joueur_trouve["Essais"]:
-                joueur_trouve["Essais"] = c
-                st.session_state.message = f"🔥 NOUVEAU RECORD PERSO **{nom_joueur}** ! Trouvé en **{c} essais** !"
+            if not score_public:
+                st.session_state.message = f"🔒 BRAVO **{nom_joueur}** ! Trouvé ({essai}) en **{c} essais** (Score privé)."
             else:
-                st.session_state.message = f"🎉 GAGNÉ **{nom_joueur}** ({c} essais) ! Ton record reste **{joueur_trouve['Essais']} essais**."
+                joueur_trouve = None
+                for ligne in classements[m]:
+                    if ligne["Joueur"].lower() == nom_joueur.lower():
+                        joueur_trouve = ligne
+                        break
+                
+                if joueur_trouve is None:
+                    classements[m].append({"Joueur": nom_joueur, "Essais": c})
+                    st.session_state.message = f"🎉 BRAVO **{nom_joueur}** ! Trouvé ({essai}) en **{c} essais** !"
+                elif c < joueur_trouve["Essais"]:
+                    joueur_trouve["Essais"] = c
+                    st.session_state.message = f"🔥 NOUVEAU RECORD PERSO **{nom_joueur}** ! Trouvé en **{c} essais** !"
+                else:
+                    st.session_state.message = f"🎉 GAGNÉ **{nom_joueur}** ({c} essais) ! Ton record reste **{joueur_trouve['Essais']} essais**."
+                
+                classements[m].sort(key=lambda x: x["Essais"])
             
-            classements[m].sort(key=lambda x: x["Essais"])
-        
-        # On actualise immédiatement pour afficher le bandeau vert "Connecté en tant que..." dès la 1re victoire
-        st.rerun()
+            st.rerun()
 
+# Affichage du message et du bouton Rejouer en cas de victoire
 if st.session_state.message != "":
     st.subheader(st.session_state.message)
+
+if st.session_state.partie_gagnee:
+    if st.button("🔄 Rejouer dans ce niveau", type="primary"):
+        changer_niveau(st.session_state.maximum)
+        st.rerun()
 
 if st.session_state.historique:
     st.caption("Essais précédents : " + ", ".join(st.session_state.historique))

@@ -22,7 +22,6 @@ if "secret" not in st.session_state:
     st.session_state.compteur = 0
     st.session_state.historique = []
     st.session_state.pseudo_valide = None
-    # Consigne affichée uniquement au tout début
     st.session_state.message = "Entre ton pseudo, choisis un nombre et clique sur Valider !"
 
 def changer_niveau(nouveau_max):
@@ -30,7 +29,6 @@ def changer_niveau(nouveau_max):
     st.session_state.secret = random.randint(1, nouveau_max)
     st.session_state.compteur = 0
     st.session_state.historique = []
-    # Si le joueur a déjà validé son pseudo, on efface la consigne de départ
     if st.session_state.pseudo_valide is not None:
         st.session_state.message = ""
     else:
@@ -39,11 +37,18 @@ def changer_niveau(nouveau_max):
 # --- ZONE PRINCIPALE (AU CENTRE) : LE JEU ---
 st.title("🎯 Le Nombre Mystère")
 
-# 3. Gestion du pseudonyme
+# 3. Gestion du pseudonyme + Bouton "Changer de joueur"
 if st.session_state.pseudo_valide is None:
     pseudo_saisi = st.text_input("👤 Choisis un pseudonyme unique :", placeholder="Écris ton pseudo ici...")
 else:
-    st.success(f"👤 Connecté en tant que **{st.session_state.pseudo_valide}**")
+    col_info, col_btn = st.columns([3, 1])
+    with col_info:
+        st.success(f"👤 Connecté en tant que **{st.session_state.pseudo_valide}**")
+    with col_btn:
+        if st.button("🔄 Changer de joueur", use_container_width=True):
+            st.session_state.pseudo_valide = None
+            changer_niveau(st.session_state.maximum)
+            st.rerun()
     pseudo_saisi = st.session_state.pseudo_valide
 
 score_public = st.checkbox("🌍 Rendre mon score public (visible dans le classement)", value=True)
@@ -84,7 +89,7 @@ if valider:
         else:
             pseudos_pris.add(nom_joueur.lower())
             st.session_state.pseudo_valide = nom_joueur
-            st.session_state.message = ""  # Efface la consigne dès la première validation
+            st.session_state.message = ""
 
     st.session_state.compteur += 1
     st.session_state.historique.append(str(essai))
@@ -117,8 +122,10 @@ if valider:
                 st.session_state.message = f"🎉 GAGNÉ **{nom_joueur}** ({c} essais) ! Ton record reste **{joueur_trouve['Essais']} essais**."
             
             classements[m].sort(key=lambda x: x["Essais"])
+        
+        # On actualise immédiatement pour afficher le bandeau vert "Connecté en tant que..." dès la 1re victoire
+        st.rerun()
 
-# On n'affiche la zone de message que si elle n'est pas vide
 if st.session_state.message != "":
     st.subheader(st.session_state.message)
 

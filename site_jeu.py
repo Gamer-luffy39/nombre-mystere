@@ -1,7 +1,8 @@
 import streamlit as st
 import random
 
-st.title("🎯 Le Nombre Mystère")
+# Configuration de la page pour profiter de toute la largeur de l'écran
+st.set_page_config(page_title="Le Nombre Mystère", page_icon="🎯", layout="wide")
 
 # 1. Mémoire PARTAGÉE entre tous les joueurs connectés au site
 @st.cache_resource
@@ -25,10 +26,11 @@ def changer_niveau(nouveau_max):
     st.session_state.historique = []
     st.session_state.message = f"Nouvelle partie : devine entre 1 et {nouveau_max} !"
 
-# 3. Case pour entrer le pseudonyme
+# --- ZONE PRINCIPALE (AU CENTRE) : LE JEU ---
+st.title("🎯 Le Nombre Mystère")
+
 pseudo = st.text_input("👤 Ton pseudonyme :", placeholder="Écris ton pseudo ici...")
 
-# 4. Les 3 boutons de difficulté
 col1, col2, col3 = st.columns(3)
 with col1:
     if st.button("Facile (20)", use_container_width=True):
@@ -40,7 +42,6 @@ with col3:
     if st.button("Difficile (1000)", use_container_width=True):
         changer_niveau(1000)
 
-# 5. Formulaire de jeu
 with st.form("formulaire_jeu", clear_on_submit=True):
     essai = st.number_input(
         f"Entre un nombre entre 1 et {st.session_state.maximum} :",
@@ -50,7 +51,6 @@ with st.form("formulaire_jeu", clear_on_submit=True):
     )
     valider = st.form_submit_button("Valider")
 
-# 6. Vérification du résultat
 if valider:
     nom_joueur = pseudo.strip()
     if nom_joueur == "":
@@ -68,7 +68,6 @@ if valider:
             c = st.session_state.compteur
             m = st.session_state.maximum
             
-            # NOUVEAU : on cherche si le joueur existe déjà dans le classement de ce niveau
             joueur_trouve = None
             for ligne in classements[m]:
                 if ligne["Joueur"].lower() == nom_joueur.lower():
@@ -76,19 +75,15 @@ if valider:
                     break
             
             if joueur_trouve is None:
-                # Première victoire de ce joueur : on l'ajoute
                 classements[m].append({"Joueur": nom_joueur, "Essais": c})
                 st.session_state.message = f"🎉 BRAVO **{nom_joueur}** ! Trouvé ({essai}) en **{c} essais** !"
             elif c < joueur_trouve["Essais"]:
-                # Il a battu son propre record : on met à jour son score !
                 joueur_trouve["Essais"] = c
                 joueur_trouve["Joueur"] = nom_joueur
                 st.session_state.message = f"🔥 NOUVEAU RECORD PERSO **{nom_joueur}** ! Trouvé en **{c} essais** !"
             else:
-                # Il a fait moins bien (ou égal) que son record : on garde son ancien meilleur score
                 st.session_state.message = f"🎉 GAGNÉ **{nom_joueur}** ({c} essais) ! Ton record reste **{joueur_trouve['Essais']} essais**."
             
-            # On retrie le classement du plus petit nombre d'essais au plus grand
             classements[m].sort(key=lambda x: x["Essais"])
 
 st.subheader(st.session_state.message)
@@ -96,12 +91,23 @@ st.subheader(st.session_state.message)
 if st.session_state.historique:
     st.caption("Essais précédents : " + ", ".join(st.session_state.historique))
 
-# 7. Affichage du tableau de classement du niveau actuel
-st.divider()
-st.subheader(f"🏆 Classement - Niveau {st.session_state.maximum}")
+# --- BARRE LATÉRALE (SUR LE CÔTÉ) : LES CLASSEMENTS ---
+with st.sidebar:
+    st.header("🏆 Classements")
+    
+    # Création de 3 onglets cliquables indépendamment de la partie en cours
+    onglet_facile, onglet_moyen, onglet_difficile = st.tabs(["Facile", "Moyen", "Difficile"])
+    
+    def afficher_tableau(niveau_max):
+        scores = classements[niveau_max]
+        if len(scores) == 0:
+            st.info("Aucun score pour l'instant.")
+        else:
+            st.table(scores[:10])
 
-scores_niveau = classements[st.session_state.maximum]
-if len(scores_niveau) == 0:
-    st.write("Aucun score enregistré pour l'instant. Sois le premier !")
-else:
-    st.table(scores_niveau[:10])
+    with onglet_facile:
+        afficher_tableau(20)
+    with onglet_moyen:
+        afficher_tableau(100)
+    with onglet_difficile:
+        afficher_tableau(1000)

@@ -6,7 +6,6 @@ st.title("🎯 Le Nombre Mystère")
 # 1. Mémoire PARTAGÉE entre tous les joueurs connectés au site
 @st.cache_resource
 def obtenir_classements():
-    # Un classement (liste) pour chaque niveau : 20, 100 et 1000
     return {20: [], 100: [], 1000: []}
 
 classements = obtenir_classements()
@@ -53,7 +52,8 @@ with st.form("formulaire_jeu", clear_on_submit=True):
 
 # 6. Vérification du résultat
 if valider:
-    if pseudo.strip() == "":
+    nom_joueur = pseudo.strip()
+    if nom_joueur == "":
         st.warning("⚠️ Entre d'abord un pseudonyme tout en haut pour jouer !")
     else:
         st.session_state.compteur += 1
@@ -68,12 +68,28 @@ if valider:
             c = st.session_state.compteur
             m = st.session_state.maximum
             
-            # On ajoute le score du joueur dans le classement partagé
-            classements[m].append({"Joueur": pseudo.strip(), "Essais": c})
-            # On trie du plus petit nombre d'essais au plus grand
-            classements[m].sort(key=lambda x: x["Essais"])
+            # NOUVEAU : on cherche si le joueur existe déjà dans le classement de ce niveau
+            joueur_trouve = None
+            for ligne in classements[m]:
+                if ligne["Joueur"].lower() == nom_joueur.lower():
+                    joueur_trouve = ligne
+                    break
             
-            st.session_state.message = f"🎉 BRAVO **{pseudo}** ! Trouvé ({essai}) en **{c} essais** !"
+            if joueur_trouve is None:
+                # Première victoire de ce joueur : on l'ajoute
+                classements[m].append({"Joueur": nom_joueur, "Essais": c})
+                st.session_state.message = f"🎉 BRAVO **{nom_joueur}** ! Trouvé ({essai}) en **{c} essais** !"
+            elif c < joueur_trouve["Essais"]:
+                # Il a battu son propre record : on met à jour son score !
+                joueur_trouve["Essais"] = c
+                joueur_trouve["Joueur"] = nom_joueur
+                st.session_state.message = f"🔥 NOUVEAU RECORD PERSO **{nom_joueur}** ! Trouvé en **{c} essais** !"
+            else:
+                # Il a fait moins bien (ou égal) que son record : on garde son ancien meilleur score
+                st.session_state.message = f"🎉 GAGNÉ **{nom_joueur}** ({c} essais) ! Ton record reste **{joueur_trouve['Essais']} essais**."
+            
+            # On retrie le classement du plus petit nombre d'essais au plus grand
+            classements[m].sort(key=lambda x: x["Essais"])
 
 st.subheader(st.session_state.message)
 
@@ -88,5 +104,4 @@ scores_niveau = classements[st.session_state.maximum]
 if len(scores_niveau) == 0:
     st.write("Aucun score enregistré pour l'instant. Sois le premier !")
 else:
-    # On affiche le Top 10 sous forme de joli tableau
     st.table(scores_niveau[:10])

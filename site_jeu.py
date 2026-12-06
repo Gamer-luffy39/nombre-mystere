@@ -8,7 +8,7 @@ st.set_page_config(page_title="Le Nombre Mystère", page_icon="🎯", layout="wi
 def obtenir_donnees_partagees():
     return {
         "classements": {20: [], 100: [], 1000: []},
-        "comptes": {}  # Dictionnaire {"pseudo_en_minuscule": "code_pin"}
+        "comptes": {}
     }
 
 donnees = obtenir_donnees_partagees()
@@ -20,7 +20,8 @@ if "secret" not in st.session_state:
     st.session_state.maximum = 20
     st.session_state.secret = random.randint(1, 20)
     st.session_state.compteur = 0
-    st.session_state.historique = []
+    st.session_state.historique_nombres = []    # Liste des nombres seuls (pour bloquer les doublons)
+    st.session_state.historique_affichage = []  # Liste avec les flèches ⬆️ / ⬇️
     st.session_state.pseudo_valide = None
     st.session_state.partie_gagnee = False
     st.session_state.message = "Connecte-toi en haut, choisis un nombre et clique sur Valider !"
@@ -29,7 +30,8 @@ def changer_niveau(nouveau_max):
     st.session_state.maximum = nouveau_max
     st.session_state.secret = random.randint(1, nouveau_max)
     st.session_state.compteur = 0
-    st.session_state.historique = []
+    st.session_state.historique_nombres = []
+    st.session_state.historique_affichage = []
     st.session_state.partie_gagnee = False
     if st.session_state.pseudo_valide is not None:
         st.session_state.message = ""
@@ -47,7 +49,7 @@ if st.session_state.pseudo_valide is None:
     with col_pin:
         pin_saisi = st.text_input("🔑 Code PIN (4 chiffres) :", type="password", max_chars=4, placeholder="Ex: 1234")
     with col_conn:
-        st.write("")  # Petit espace pour aligner le bouton avec les cases
+        st.write("")
         st.write("")
         bouton_connexion = st.button("Se connecter / Créer", use_container_width=True)
         
@@ -60,15 +62,13 @@ if st.session_state.pseudo_valide is None:
         elif not pin_saisi.isdigit() or len(pin_saisi) != 4:
             st.warning("⚠️ Le code PIN doit contenir exactement 4 chiffres !")
         elif cle in comptes:
-            # Le pseudo existe déjà : on vérifie le code PIN
             if comptes[cle] == pin_saisi:
                 st.session_state.pseudo_valide = nom
                 st.session_state.message = ""
                 st.rerun()
             else:
-                st.error(f"❌ Ce pseudo existe déjà et le code PIN est incorrect !")
+                st.error("❌ Ce pseudo existe déjà et le code PIN est incorrect !")
         else:
-            # Nouveau pseudo : on crée le compte
             comptes[cle] = pin_saisi
             st.session_state.pseudo_valide = nom
             st.session_state.message = ""
@@ -111,20 +111,27 @@ with st.form("formulaire_jeu", clear_on_submit=True):
 if valider:
     if st.session_state.pseudo_valide is None:
         st.warning("⚠️ Connecte-toi d'abord tout en haut avec un pseudo et un code PIN !")
-    elif str(essai) in st.session_state.historique:
+    elif essai in st.session_state.historique_nombres:
         st.warning(f"⚠️ Tu as déjà essayé le nombre **{essai}** ! Cet essai n'est pas compté.")
     else:
         nom_joueur = st.session_state.pseudo_valide
         st.session_state.compteur += 1
-        st.session_state.historique.append(str(essai))
+        st.session_state.historique_nombres.append(essai)
         
         if essai < st.session_state.secret:
+            # On ajoute le nombre avec la flèche vers le haut
+            st.session_state.historique_affichage.append(f"{essai} ⬆️")
             st.session_state.message = f"⬆️ C'est **PLUS** que {essai} ! (Essais : {st.session_state.compteur})"
         elif essai > st.session_state.secret:
+            # On ajoute le nombre avec la flèche vers le bas
+            st.session_state.historique_affichage.append(f"{essai} ⬇️")
             st.session_state.message = f"⬇️ C'est **MOINS** que {essai} ! (Essais : {st.session_state.compteur})"
         else:
             st.balloons()
             st.session_state.partie_gagnee = True
+            st.session_state.historique_affichage.append(f"{essai} 🎯")
+            parcours_texte = " → ".join(st.session_state.historique_affichage)
+            
             c = st.session_state.compteur
             m = st.session_state.maximum
             
@@ -138,10 +145,11 @@ if valider:
                         break
                 
                 if joueur_trouve is None:
-                    classements[m].append({"Joueur": nom_joueur, "Essais": c})
+                    classements[m].append({"Joueur": nom_joueur, "Essais": c, "Parcours": parcours_texte})
                     st.session_state.message = f"🎉 BRAVO **{nom_joueur}** ! Trouvé ({essai}) en **{c} essais** !"
                 elif c < joueur_trouve["Essais"]:
                     joueur_trouve["Essais"] = c
+                    joueur_trouve["Parcours"] = parcours_texte
                     st.session_state.message = f"🔥 NOUVEAU RECORD PERSO **{nom_joueur}** ! Trouvé en **{c} essais** !"
                 else:
                     st.session_state.message = f"🎉 GAGNÉ **{nom_joueur}** ({c} essais) ! Ton record reste **{joueur_trouve['Essais']} essais**."
@@ -150,7 +158,6 @@ if valider:
             
             st.rerun()
 
-# Affichage du message et du bouton Rejouer en cas de victoire
 if st.session_state.message != "":
     st.subheader(st.session_state.message)
 
@@ -159,8 +166,8 @@ if st.session_state.partie_gagnee:
         changer_niveau(st.session_state.maximum)
         st.rerun()
 
-if st.session_state.historique:
-    st.caption("Essais précédents : " + ", ".join(st.session_state.historique))
+if st.session_state.historique_affichage:
+    st.caption("Essais précédents : " + " | ".join(st.session_state.historique_affichage))
 
 # --- BARRE LATÉRALE (SUR LE CÔTÉ) : LES CLASSEMENTS ---
 with st.sidebar:

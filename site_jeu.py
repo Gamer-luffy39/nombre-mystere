@@ -214,7 +214,6 @@ if st.session_state.historique_affichage:
 with st.sidebar:
     st.header("🏆 Classements")
     
-    # Sélecteur pour basculer entre le classement Sans Chrono et Avec Chrono
     choix_mode = st.radio(
         "Mode de classement :",
         ["🕊️ Sans chronomètre", "⏱️ Avec chronomètre"],
@@ -229,4 +228,12 @@ with st.sidebar:
         if len(scores) == 0:
             st.info("Aucun score dans ce mode pour l'instant.")
         else:
-            # On retire la colonne technique "Temps_brut" avant d'afficher le tableau
+            affichage_propre = [{k: v for k, v in s.items() if k != "Temps_brut"} for s in scores[:10]]
+            st.table(affichage_propre)
+
+    with onglet_facile:
+        afficher_tableau(20)
+    with onglet_moyen:
+        afficher_tableau(100)
+    with onglet_difficile:
+        afficher_tableau(1000)

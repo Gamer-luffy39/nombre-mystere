@@ -1,13 +1,17 @@
 import streamlit as st
 import random
+import time  # Nouveau module intégré à Python pour mesurer le temps
 
 st.set_page_config(page_title="Le Nombre Mystère", page_icon="🎯", layout="wide")
 
-# 1. Mémoire PARTAGÉE entre tous les joueurs connectés au site
+# 1. Mémoire PARTAGÉE : deux classements séparés ("sans_chrono" et "avec_chrono")
 @st.cache_resource
 def obtenir_donnees_partagees():
     return {
-        "classements": {20: [], 100: [], 1000: []},
+        "classements": {
+            "sans_chrono": {20: [], 100: [], 1000: []},
+            "avec_chrono": {20: [], 100: [], 1000: []}
+        },
         "comptes": {}
     }
 
@@ -20,10 +24,11 @@ if "secret" not in st.session_state:
     st.session_state.maximum = 20
     st.session_state.secret = random.randint(1, 20)
     st.session_state.compteur = 0
-    st.session_state.historique_nombres = []    # Liste des nombres seuls (pour bloquer les doublons)
-    st.session_state.historique_affichage = []  # Liste avec les flèches ⬆️ / ⬇️
+    st.session_state.historique_nombres = []
+    st.session_state.historique_affichage = []
     st.session_state.pseudo_valide = None
     st.session_state.partie_gagnee = False
+    st.session_state.debut_chrono = None  # Enregistre l'heure exacte du 1er coup
     st.session_state.message = "Connecte-toi en haut, choisis un nombre et clique sur Valider !"
 
 def changer_niveau(nouveau_max):
@@ -33,6 +38,7 @@ def changer_niveau(nouveau_max):
     st.session_state.historique_nombres = []
     st.session_state.historique_affichage = []
     st.session_state.partie_gagnee = False
+    st.session_state.debut_chrono = None
     if st.session_state.pseudo_valide is not None:
         st.session_state.message = ""
     else:
@@ -41,7 +47,7 @@ def changer_niveau(nouveau_max):
 # --- ZONE PRINCIPALE (AU CENTRE) : LE JEU ---
 st.title("🎯 Le Nombre Mystère")
 
-# 3. Gestion du compte (Pseudo + Code PIN à 4 chiffres)
+# 3. Gestion du compte (Pseudo + Code PIN)
 if st.session_state.pseudo_valide is None:
     col_pseudo, col_pin, col_conn = st.columns([2, 1, 1])
     with col_pseudo:
@@ -83,7 +89,16 @@ else:
             changer_niveau(st.session_state.maximum)
             st.rerun()
 
-score_public = st.checkbox("🌍 Rendre mon score public (visible dans le classement)", value=True)
+# Options : Score public ET Mode Chronomètre (bloqué une fois la partie commencée pour éviter la triche)
+col_opt1, col_opt2 = st.columns(2)
+with col_opt1:
+    score_public = st.checkbox("🌍 Rendre mon score public", value=True)
+with col_opt2:
+    mode_chrono = st.checkbox(
+        "⏱️ Activer le chronomètre",
+        value=False,
+        disabled=(st.session_state.compteur > 0 and not st.session_state.partie_gagnee)
+    )
 
 # 4. Les 3 boutons de difficulté
 col1, col2, col3 = st.columns(3)
@@ -114,18 +129,22 @@ if valider:
     elif essai in st.session_state.historique_nombres:
         st.warning(f"⚠️ Tu as déjà essayé le nombre **{essai}** ! Cet essai n'est pas compté.")
     else:
+        # Démarrage du chronomètre au tout premier essai valide
+        if st.session_state.compteur == 0:
+            st.session_state.debut_chrono = time.time()
+            
         nom_joueur = st.session_state.pseudo_valide
         st.session_state.compteur += 1
         st.session_state.historique_nombres.append(essai)
+        temps_ecoule = round(time.time() - st.session_state.debut_chrono, 2)
+        info_temps = f" | ⏱️ {temps_ecoule}s" if mode_chrono else ""
         
         if essai < st.session_state.secret:
-            # On ajoute le nombre avec la flèche vers le haut
             st.session_state.historique_affichage.append(f"{essai} ⬆️")
-            st.session_state.message = f"⬆️ C'est **PLUS** que {essai} ! (Essais : {st.session_state.compteur})"
+            st.session_state.message = f"⬆️ C'est **PLUS** que {essai} ! (Essais : {st.session_state.compteur}{info_temps})"
         elif essai > st.session_state.secret:
-            # On ajoute le nombre avec la flèche vers le bas
             st.session_state.historique_affichage.append(f"{essai} ⬇️")
-            st.session_state.message = f"⬇️ C'est **MOINS** que {essai} ! (Essais : {st.session_state.compteur})"
+            st.session_state.message = f"⬇️ C'est **MOINS** que {essai} ! (Essais : {st.session_state.compteur}{info_temps})"
         else:
             st.balloons()
             st.session_state.partie_gagnee = True
@@ -134,27 +153,49 @@ if valider:
             
             c = st.session_state.compteur
             m = st.session_state.maximum
+            categorie = "avec_chrono" if mode_chrono else "sans_chrono"
             
             if not score_public:
-                st.session_state.message = f"🔒 BRAVO **{nom_joueur}** ! Trouvé ({essai}) en **{c} essais** (Score privé)."
+                st.session_state.message = f"🔒 BRAVO **{nom_joueur}** ! Trouvé ({essai}) en **{c} essais**{info_temps} (Score privé)."
             else:
+                liste_scores = classements[categorie][m]
                 joueur_trouve = None
-                for ligne in classements[m]:
+                for ligne in liste_scores:
                     if ligne["Joueur"].lower() == nom_joueur.lower():
                         joueur_trouve = ligne
                         break
                 
+                # Vérifie si le nouveau score bat l'ancien (moins d'essais, ou même essais mais plus rapide en mode chrono)
+                est_meilleur = False
                 if joueur_trouve is None:
-                    classements[m].append({"Joueur": nom_joueur, "Essais": c, "Parcours": parcours_texte})
-                    st.session_state.message = f"🎉 BRAVO **{nom_joueur}** ! Trouvé ({essai}) en **{c} essais** !"
+                    est_meilleur = True
                 elif c < joueur_trouve["Essais"]:
+                    est_meilleur = True
+                elif mode_chrono and c == joueur_trouve["Essais"] and temps_ecoule < joueur_trouve["Temps_brut"]:
+                    est_meilleur = True
+
+                if joueur_trouve is None:
+                    nouvelle_ligne = {"Joueur": nom_joueur, "Essais": c, "Parcours": parcours_texte}
+                    if mode_chrono:
+                        nouvelle_ligne["Temps"] = f"{temps_ecoule} s"
+                        nouvelle_ligne["Temps_brut"] = temps_ecoule
+                    liste_scores.append(nouvelle_ligne)
+                    st.session_state.message = f"🎉 BRAVO **{nom_joueur}** ! Trouvé ({essai}) en **{c} essais**{info_temps} !"
+                elif est_meilleur:
                     joueur_trouve["Essais"] = c
                     joueur_trouve["Parcours"] = parcours_texte
-                    st.session_state.message = f"🔥 NOUVEAU RECORD PERSO **{nom_joueur}** ! Trouvé en **{c} essais** !"
+                    if mode_chrono:
+                        joueur_trouve["Temps"] = f"{temps_ecoule} s"
+                        joueur_trouve["Temps_brut"] = temps_ecoule
+                    st.session_state.message = f"🔥 NOUVEAU RECORD PERSO **{nom_joueur}** ! **{c} essais**{info_temps} !"
                 else:
-                    st.session_state.message = f"🎉 GAGNÉ **{nom_joueur}** ({c} essais) ! Ton record reste **{joueur_trouve['Essais']} essais**."
+                    st.session_state.message = f"🎉 GAGNÉ **{nom_joueur}** ({c} essais{info_temps}) ! Ton record reste **{joueur_trouve['Essais']} essais**."
                 
-                classements[m].sort(key=lambda x: x["Essais"])
+                # Tri du classement : par essais d'abord, puis par temps le plus rapide si mode chrono
+                if mode_chrono:
+                    liste_scores.sort(key=lambda x: (x["Essais"], x["Temps_brut"]))
+                else:
+                    liste_scores.sort(key=lambda x: x["Essais"])
             
             st.rerun()
 
@@ -169,21 +210,23 @@ if st.session_state.partie_gagnee:
 if st.session_state.historique_affichage:
     st.caption("Essais précédents : " + " | ".join(st.session_state.historique_affichage))
 
-# --- BARRE LATÉRALE (SUR LE CÔTÉ) : LES CLASSEMENTS ---
+# --- BARRE LATÉRALE (SUR LE CÔTÉ) : DOUBLE CLASSEMENT ---
 with st.sidebar:
     st.header("🏆 Classements")
+    
+    # Sélecteur pour basculer entre le classement Sans Chrono et Avec Chrono
+    choix_mode = st.radio(
+        "Mode de classement :",
+        ["🕊️ Sans chronomètre", "⏱️ Avec chronomètre"],
+        horizontal=True
+    )
+    cle_mode = "avec_chrono" if "Avec" in choix_mode else "sans_chrono"
+    
     onglet_facile, onglet_moyen, onglet_difficile = st.tabs(["Facile", "Moyen", "Difficile"])
     
     def afficher_tableau(niveau_max):
-        scores = classements[niveau_max]
+        scores = classements[cle_mode][niveau_max]
         if len(scores) == 0:
-            st.info("Aucun score public pour l'instant.")
+            st.info("Aucun score dans ce mode pour l'instant.")
         else:
-            st.table(scores[:10])
-
-    with onglet_facile:
-        afficher_tableau(20)
-    with onglet_moyen:
-        afficher_tableau(100)
-    with onglet_difficile:
-        afficher_tableau(1000)
+            # On retire la colonne technique "Temps_brut" avant d'afficher le tableau

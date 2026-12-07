@@ -1,25 +1,20 @@
 import streamlit as st
 import random
-import time  # Nouveau module intégré à Python pour mesurer le temps
+import time
+from supabase import create_client
 
 st.set_page_config(page_title="Le Nombre Mystère", page_icon="🎯", layout="wide")
 
-# 1. Mémoire PARTAGÉE : deux classements séparés ("sans_chrono" et "avec_chrono")
+# 1. Connexion permanente à la base de données Supabase
 @st.cache_resource
-def obtenir_donnees_partagees():
-    return {
-        "classements": {
-            "sans_chrono": {20: [], 100: [], 1000: []},
-            "avec_chrono": {20: [], 100: [], 1000: []}
-        },
-        "comptes": {}
-    }
+def init_supabase():
+    url = st.secrets["SUPABASE_URL"]
+    key = st.secrets["SUPABASE_KEY"]
+    return create_client(url, key)
 
-donnees = obtenir_donnees_partagees()
-classements = donnees["classements"]
-comptes = donnees["comptes"]
+supabase = init_supabase()
 
-# 2. Mémoire PERSONNELLE de chaque joueur
+# 2. Mémoire PERSONNELLE de la partie en cours
 if "secret" not in st.session_state:
     st.session_state.maximum = 20
     st.session_state.secret = random.randint(1, 20)
@@ -28,7 +23,7 @@ if "secret" not in st.session_state:
     st.session_state.historique_affichage = []
     st.session_state.pseudo_valide = None
     st.session_state.partie_gagnee = False
-    st.session_state.debut_chrono = None  # Enregistre l'heure exacte du 1er coup
+    st.session_state.debut_chrono = None
     st.session_state.message = "Connecte-toi en haut, choisis un nombre et clique sur Valider !"
 
 def changer_niveau(nouveau_max):
@@ -47,7 +42,7 @@ def changer_niveau(nouveau_max):
 # --- ZONE PRINCIPALE (AU CENTRE) : LE JEU ---
 st.title("🎯 Le Nombre Mystère")
 
-# 3. Gestion du compte (Pseudo + Code PIN)
+# 3. Gestion du compte (Pseudo + Code PIN enregistrés dans Supabase)
 if st.session_state.pseudo_valide is None:
     col_pseudo, col_pin, col_conn = st.columns([2, 1, 1])
     with col_pseudo:
@@ -67,18 +62,27 @@ if st.session_state.pseudo_valide is None:
             st.warning("⚠️ Entre un pseudonyme !")
         elif not pin_saisi.isdigit() or len(pin_saisi) != 4:
             st.warning("⚠️ Le code PIN doit contenir exactement 4 chiffres !")
-        elif cle in comptes:
-            if comptes[cle] == pin_saisi:
+        else:
+            # On cherche le pseudo dans Supabase
+            reponse = supabase.table("comptes").select("*").eq("pseudo_cle", cle).execute()
+            if len(reponse.data) > 0:
+                compte_existant = reponse.data[0]
+                if compte_existant["pin"] == pin_saisi:
+                    st.session_state.pseudo_valide = compte_existant["pseudo_affiche"]
+                    st.session_state.message = ""
+                    st.rerun()
+                else:
+                    st.error("❌ Ce pseudo existe déjà et le code PIN est incorrect !")
+            else:
+                # Nouveau compte : on l'enregistre pour toujours dans Supabase
+                supabase.table("comptes").insert({
+                    "pseudo_cle": cle,
+                    "pseudo_affiche": nom,
+                    "pin": pin_saisi
+                }).execute()
                 st.session_state.pseudo_valide = nom
                 st.session_state.message = ""
                 st.rerun()
-            else:
-                st.error("❌ Ce pseudo existe déjà et le code PIN est incorrect !")
-        else:
-            comptes[cle] = pin_saisi
-            st.session_state.pseudo_valide = nom
-            st.session_state.message = ""
-            st.rerun()
 else:
     col_info, col_btn = st.columns([3, 1])
     with col_info:
@@ -89,7 +93,7 @@ else:
             changer_niveau(st.session_state.maximum)
             st.rerun()
 
-# Options : Score public ET Mode Chronomètre (bloqué une fois la partie commencée pour éviter la triche)
+# Options
 col_opt1, col_opt2 = st.columns(2)
 with col_opt1:
     score_public = st.checkbox("🌍 Rendre mon score public", value=True)
@@ -129,7 +133,6 @@ if valider:
     elif essai in st.session_state.historique_nombres:
         st.warning(f"⚠️ Tu as déjà essayé le nombre **{essai}** ! Cet essai n'est pas compté.")
     else:
-        # Démarrage du chronomètre au tout premier essai valide
         if st.session_state.compteur == 0:
             st.session_state.debut_chrono = time.time()
             
@@ -158,44 +161,33 @@ if valider:
             if not score_public:
                 st.session_state.message = f"🔒 BRAVO **{nom_joueur}** ! Trouvé ({essai}) en **{c} essais**{info_temps} (Score privé)."
             else:
-                liste_scores = classements[categorie][m]
-                joueur_trouve = None
-                for ligne in liste_scores:
-                    if ligne["Joueur"].lower() == nom_joueur.lower():
-                        joueur_trouve = ligne
-                        break
+                # On vérifie si le joueur a déjà un score dans Supabase pour ce mode et ce niveau
+                rep_score = supabase.table("scores").select("*").eq("joueur", nom_joueur).eq("mode", categorie).eq("niveau", m).execute()
                 
-                # Vérifie si le nouveau score bat l'ancien (moins d'essais, ou même essais mais plus rapide en mode chrono)
-                est_meilleur = False
-                if joueur_trouve is None:
-                    est_meilleur = True
-                elif c < joueur_trouve["Essais"]:
-                    est_meilleur = True
-                elif mode_chrono and c == joueur_trouve["Essais"] and temps_ecoule < joueur_trouve["Temps_brut"]:
-                    est_meilleur = True
-
-                if joueur_trouve is None:
-                    nouvelle_ligne = {"Joueur": nom_joueur, "Essais": c, "Parcours": parcours_texte}
-                    if mode_chrono:
-                        nouvelle_ligne["Temps"] = f"{temps_ecoule} s"
-                        nouvelle_ligne["Temps_brut"] = temps_ecoule
-                    liste_scores.append(nouvelle_ligne)
+                if len(rep_score.data) == 0:
+                    # Premier record enregistré dans Supabase
+                    supabase.table("scores").insert({
+                        "joueur": nom_joueur,
+                        "mode": categorie,
+                        "niveau": m,
+                        "essais": c,
+                        "temps_brut": temps_ecoule if mode_chrono else None,
+                        "parcours": parcours_texte
+                    }).execute()
                     st.session_state.message = f"🎉 BRAVO **{nom_joueur}** ! Trouvé ({essai}) en **{c} essais**{info_temps} !"
-                elif est_meilleur:
-                    joueur_trouve["Essais"] = c
-                    joueur_trouve["Parcours"] = parcours_texte
-                    if mode_chrono:
-                        joueur_trouve["Temps"] = f"{temps_ecoule} s"
-                        joueur_trouve["Temps_brut"] = temps_ecoule
-                    st.session_state.message = f"🔥 NOUVEAU RECORD PERSO **{nom_joueur}** ! **{c} essais**{info_temps} !"
                 else:
-                    st.session_state.message = f"🎉 GAGNÉ **{nom_joueur}** ({c} essais{info_temps}) ! Ton record reste **{joueur_trouve['Essais']} essais**."
-                
-                # Tri du classement : par essais d'abord, puis par temps le plus rapide si mode chrono
-                if mode_chrono:
-                    liste_scores.sort(key=lambda x: (x["Essais"], x["Temps_brut"]))
-                else:
-                    liste_scores.sort(key=lambda x: x["Essais"])
+                    ancien = rep_score.data[0]
+                    est_meilleur = (c < ancien["essais"]) or (mode_chrono and c == ancien["essais"] and temps_ecoule < ancien["temps_brut"])
+                    
+                    if est_meilleur:
+                        supabase.table("scores").update({
+                            "essais": c,
+                            "temps_brut": temps_ecoule if mode_chrono else None,
+                            "parcours": parcours_texte
+                        }).eq("id", ancien["id"]).execute()
+                        st.session_state.message = f"🔥 NOUVEAU RECORD PERSO **{nom_joueur}** ! **{c} essais**{info_temps} !"
+                    else:
+                        st.session_state.message = f"🎉 GAGNÉ **{nom_joueur}** ({c} essais{info_temps}) ! Ton record reste **{ancien['essais']} essais**."
             
             st.rerun()
 
@@ -210,7 +202,7 @@ if st.session_state.partie_gagnee:
 if st.session_state.historique_affichage:
     st.caption("Essais précédents : " + " | ".join(st.session_state.historique_affichage))
 
-# --- BARRE LATÉRALE (SUR LE CÔTÉ) : DOUBLE CLASSEMENT ---
+# --- BARRE LATÉRALE (SUR LE CÔTÉ) : DOUBLE CLASSEMENT DEPUIS SUPABASE ---
 with st.sidebar:
     st.header("🏆 Classements")
     
@@ -224,16 +216,15 @@ with st.sidebar:
     onglet_facile, onglet_moyen, onglet_difficile = st.tabs(["Facile", "Moyen", "Difficile"])
     
     def afficher_tableau(niveau_max):
-        scores = classements[cle_mode][niveau_max]
-        if len(scores) == 0:
+        # On récupère les scores depuis Supabase triés par essais (et temps si chrono)
+        requete = supabase.table("scores").select("*").eq("mode", cle_mode).eq("niveau", niveau_max).order("essais")
+        if cle_mode == "avec_chrono":
+            requete = requete.order("temps_brut")
+        donnees_scores = requete.limit(10).execute().data
+        
+        if len(donnees_scores) == 0:
             st.info("Aucun score dans ce mode pour l'instant.")
         else:
-            affichage_propre = [{k: v for k, v in s.items() if k != "Temps_brut"} for s in scores[:10]]
-            st.table(affichage_propre)
-
-    with onglet_facile:
-        afficher_tableau(20)
-    with onglet_moyen:
-        afficher_tableau(100)
-    with onglet_difficile:
-        afficher_tableau(1000)
+            tableau_propre = []
+            for s in donnees_scores:
+                ligne = {"Joueur": s["joueur"], "Essais": s["essais"], "Parcours": s["parcours"]}
